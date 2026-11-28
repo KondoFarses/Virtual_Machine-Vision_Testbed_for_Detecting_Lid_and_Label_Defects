@@ -1,0 +1,145 @@
+# Virtual Packaging Inspection Station - configuration
+# Units: px = pixels, deg = degrees, m = metres, s = seconds, m_s = metres/second.
+# All values are parameters of the VIRTUAL model, not characteristics of real equipment.
+
+app:
+  name: "Virtual Packaging Inspection Station"
+  version: "1.1.0"
+  seed: 42                      # base seed for every random operation
+  language: "ru"                # language of terminal reports and figure labels: ru | en
+  figure_formats: ["png", "svg"]   # every figure is saved as PNG; add svg / pdf for the article
+
+paths:
+  artifacts_dir: "artifacts"    # all results are written here
+
+image:
+  width: 256                    # px
+  height: 256                   # px
+
+generator:
+  max_object_shift_px: 10       # px, random object shift in X/Y (same for both views)
+  background_gray: 232          # 0..255
+  colors_bgr:                   # shared colours, BGR 0..255
+    body: [178, 172, 168]       # translucent jar body (simplified)
+    rim: [186, 182, 180]        # neck rim, visible when the lid is missing
+    opening: [150, 146, 144]    # dark opening, visible when the lid is missing
+    label_text: [235, 235, 235] # "text" bars drawn on the label
+
+  # ---- VARIANTS (each scene picks one of every kind at random; the pick is stored in the ground truth) ----
+  # 5 jar geometries: top view is a circle of radius radius_px (= width/2), side view is a rectangle
+  # 2*radius_px wide and height_px tall, lid radius = lid_ratio * radius_px.
+  jar_types:
+    - {name: narrow_tall,  radius_px: 55, height_px: 170, lid_ratio: 0.62}
+    - {name: narrow_short, radius_px: 60, height_px: 110, lid_ratio: 0.65}
+    - {name: standard,     radius_px: 80, height_px: 140, lid_ratio: 0.68}
+    - {name: wide_short,   radius_px: 92, height_px: 100, lid_ratio: 0.72}
+    - {name: wide_tall,    radius_px: 90, height_px: 160, lid_ratio: 0.75}
+  lid_colors_bgr:               # 5 lid colours
+    white: [248, 248, 248]
+    black: [35, 35, 35]
+    blue:  [200, 90, 30]
+    red:   [40, 40, 200]
+    green: [60, 170, 40]
+  label_colors_bgr:             # 5 label colours (all clearly saturated)
+    orange: [40, 120, 235]
+    red:    [50, 50, 215]
+    blue:   [200, 100, 30]
+    green:  [70, 170, 60]
+    purple: [170, 60, 140]
+  label_width_frac: 0.72        # label width  as a fraction of the jar width
+  label_height_frac: 0.42       # label height as a fraction of the jar height
+  side:
+    bottom_y_px: 215            # px, the jar stands on this line in the side view (before object shift)
+    lid_height_px: 22           # px
+
+  lid_normal_offset_max_px: 2.0 # px, normal lid offset 0..2
+  lid_shift_min_px: 8.0         # px, defective lid offset 8..18 (never beyond the jar rim)
+  lid_shift_max_px: 18.0
+  label_normal_skew_max_deg: 2.0   # deg, normal label angle +-2
+  label_skew_min_deg: 6.0          # deg, defective label angle 6..14 (random sign)
+  label_skew_max_deg: 14.0
+  illumination_range: [0.95, 1.05] # brightness multiplier
+  gradient_max_levels: 6.0         # grey levels, left-right brightness ramp (+-)
+  blur_sigma_choices: [0.0, 0.5, 1.0]
+  noise_std_range: [0.0, 3.0]      # grey levels
+
+detectors:
+  preprocess_blur_ksize: 5      # odd integer
+  body:                         # top view: the jar body is darker than the background
+    bg_contrast_frac: 0.11      # body is darker than background by this fraction of background level
+    corner_patch_px: 20         # px, corner patches used to estimate the background
+    min_area_frac: 0.08         # min body area as fraction of the frame (the narrowest jar covers ~14 %)
+  lid_presence:                 # works for ANY lid colour: compares colours with the bare body ring
+    min_color_dist_frac: 0.30   # lid colour must differ from the body colour by this fraction of the background level
+    annulus_frac: [0.90, 0.97]  # body-reference ring, as fractions of body radius
+    max_radius_frac: 0.95       # lid search area, fraction of body radius (keeps the blurry jar edge out)
+    min_area_frac: 0.05         # min lid area as fraction of body area, otherwise "lid absent"
+    radius_ratio_range: [0.45, 0.90]  # lid_radius / body_radius, otherwise "uncertain" (treated as FAIL)
+  lid_centering:
+    max_offset_px: 5.0          # px
+  side_body:                    # side view: jar found by colour difference from the background
+    bg_dist_frac: 0.20          # colour distance from the background, fraction of the background level
+    row_width_frac: 0.85        # rows at least this wide (relative to the widest row) belong to the jar body, not the lid
+    min_area_frac: 0.10         # min jar area as fraction of the frame
+  label_presence:               # works for ANY label colour: the label is the only saturated object on the body
+    min_saturation: 100         # OpenCV S, 0..255
+    min_value: 50               # OpenCV V, 0..255
+    min_area_frac: 0.08         # min label area as fraction of the jar-body box
+    min_area_px: 300            # px^2, absolute floor
+    morph_kernel: 3             # px
+    zone_roi: [30, 50, 226, 220]  # px, x0 y0 x1 y1: fallback zone if the jar body is not found
+  label_skew:
+    max_angle_deg: 4.0          # deg
+
+conveyor:
+  default_speed_m_s: 0.5
+  reference_speed_m_s: 0.5      # speed the "fixed_delay" baseline was tuned for
+  item_pitch_m: 0.35            # distance between object centres
+  camera_to_reject_m: 0.8       # camera -> pusher distance along the belt
+  processing_delay_s: 0.08      # nominal capture -> decision delay
+  actuator_delay_s: 0.06        # nominal command -> action delay
+  timing_tolerance_s: 0.08      # allowed |t_actual - t_target|
+  defect_probability: 0.4       # simulation parameter, NOT a production characteristic
+  processing_time_source: "fixed"   # fixed | measured (measured = real run time of the detectors)
+  processing_jitter_std_s: 0.02     # random spread of the processing delay
+  actuator_jitter_std_s: 0.015      # random spread of the actuator delay
+  speed_sweep_m_s: [0.2, 0.35, 0.5, 0.75, 1.0]
+  compensation_modes: ["immediate", "fixed_delay", "compensated"]
+
+experiment:
+  train_validation_test_split: [0.7, 0.15, 0.15]   # development / validation / test (by base scene)
+  count_per_class: 200          # base scenes; each scene is rendered in every scenario
+  severity_levels_offset_px: [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20]
+  severity_levels_skew_deg: [0, 2, 4, 6, 8, 10, 12, 14, 16]
+  severity_samples_per_level: 40
+  condition_scenes: 30          # scenes per condition in experiment E3
+  condition_noise_std: [0, 3, 6, 10]
+  condition_blur_sigma: [0.0, 1.0, 2.0, 3.0]
+  condition_illumination: [[0.95, 1.05], [0.8, 1.2], [0.6, 1.4]]
+  condition_gradient_levels: [0, 6, 12, 20]
+  condition_shift_px: [0, 10, 20, 30]
+
+ml:
+  backend: "sklearn"            # sklearn (MLP, works everywhere) | torch (CNN, needs PyTorch)
+  image_size: 64                # px, network input; must be divisible by 16 for the torch backend
+  crop_top_scale: 2.2           # top crop side = scale x body radius (jar centred first)
+  crop_side_scale: 1.15         # side crop side = scale x max(body width, height)
+  probability_threshold: 0.5    # "absent" classification threshold
+  regression_scale_px: 20       # largest lid offset shown to the network during training, px
+  regression_scale_rel: 0.35    # lid offset regression is made in units of the jar radius, this is its scale
+  regression_scale_deg: 16      # label skew regression range / normalisation, deg
+  # --- training data (generated on the fly, disjoint from validation/test scenes) ---
+  train_illumination_range: [0.6, 1.4]
+  train_noise_std_max: 8.0
+  train_blur_sigma_choices: [0.0, 0.5, 1.0, 2.0]
+  train_color_jitter: 10        # grey levels, random body/lid/label colour shift
+  train_background_range: [222, 242]
+  # --- sklearn backend ---
+  sklearn_train_scenes: 3000
+  hidden_layers: [256, 64]
+  max_iter: 200
+  # --- torch backend ---
+  train_scenes_per_epoch: 300   # NEW scenes every epoch
+  epochs: 25
+  batch_size: 32
+  learning_rate: 0.001

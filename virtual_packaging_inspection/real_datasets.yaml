@@ -1,0 +1,105 @@
+# Catalog of REAL-photo datasets found for this project and the rules that turn their class names
+# into our four "roles". EDIT THIS FILE after `python main.py real-prepare` shows you what was found:
+# the report lists every class it saw, the role it was mapped to, and the classes it could not map.
+#
+# Roles:  lid_ok | lid_absent | lid_defective   (task "lid")
+#         label_present | label_absent          (task "label")
+# A class that maps to no role is ignored (it is NOT silently treated as "ok").
+#
+# IMPORTANT: class names below are the ones seen on the dataset pages; I could not download the data
+# from the environment where this project was prepared, so check them against your download.
+
+margins:                    # extra context around the annotated box (fraction of box size)
+  lid: 0.25                 # a tilted / open cap is judged against the bottle neck, so keep some context
+  label: 0.10
+min_crop_px: 24             # skip boxes smaller than this (px)
+max_crop_side_px: 256       # downscale larger crops
+max_whole_side_px: 512      # downscale whole-image samples (GoodsAD photos are 3000x3000)
+max_per_class: 1500         # cap per (dataset, role) so one big dataset does not dominate
+seed: 42
+
+# Generic rules, used when a class is not in the dataset's explicit class_map.
+# The class name is split into lowercase words; "context: lid" adds the word "cap", "context: label" adds "label".
+# First matching rule wins.  Keys: all / any / requires_any / none.
+# YAML trap: the bare words no / yes / on / off are read as booleans, so QUOTE them ("no").
+rules:
+  - {role: lid_absent,    all: [cap, missing]}
+  - {role: lid_absent,    all: [lid, missing]}
+  - {role: lid_absent,    all: ["no", cap]}
+  - {role: lid_absent,    all: [without, cap]}
+  - {role: label_absent,  all: [label, missing]}
+  - {role: label_absent,  all: ["no", label]}
+  - {role: lid_defective, any: [misaligned, loose, loos, tilted, tilt, open, half, broken, damaged, defect, defective, crooked, skewed],
+                          requires_any: [cap, lid, closure]}
+  - {role: lid_ok,        all: [good, cap]}
+  - {role: lid_ok,        all: [ok, cap]}
+  - {role: label_present, all: [label], none: [missing, skewed, misaligned, defect, defective, damaged, torn]}
+
+datasets:
+  # Folder name inside --src must start with the key below (e.g. "bottle_cap_defect_2.v1i.yolov8" works too).
+  bottle_cap_defect_2:
+    title: "bottle cap defect 2 (VisionPack)"
+    url: "https://universe.roboflow.com/visionpack/bottle-cap-defect-2-sjpjq"
+    roboflow: {workspace: visionpack, project: bottle-cap-defect-2-sjpjq}
+    license: "CC BY 4.0 (stated on the dataset page)"
+    format: yolo
+    context: lid
+    source_type: crop
+    class_map: {good: lid_ok, defect: lid_defective, "loos-cap": lid_defective}
+
+  bottle_defect1:
+    title: "Bottle_defect1 (fairoz-b)"
+    url: "https://universe.roboflow.com/fairoz-b/bottle_defect1"
+    roboflow: {workspace: fairoz-b, project: bottle_defect1}
+    license: "check the dataset page"
+    format: yolo
+    source_type: crop
+    class_map: {cap_misaligned: lid_defective, Cap_missing: lid_absent}   # "bottle-defect1" is a generic bottle defect -> ignored
+
+  water_bottles_defect:
+    title: "water bottles defect detection"
+    url: "https://universe.roboflow.com/controle-qualite-pour-les-produits-emballees/water-bottles-defect-detection"
+    roboflow: {workspace: controle-qualite-pour-les-produits-emballees, project: water-bottles-defect-detection}
+    license: "check the dataset page"
+    format: yolo
+    source_type: crop
+    # ASSUMPTION: the class "bottle cap" marks a cap that is present and not flagged as defective.
+    class_map: {"bottle cap": lid_ok, "cap missing": lid_absent, label: label_present, "label missing": label_absent}
+
+  bottle_defects_detection:
+    title: "Bottle Defects Detection (biang-suosk), ~117 images"
+    url: "https://universe.roboflow.com/biang-suosk/bottle-defects-detection"
+    roboflow: {workspace: biang-suosk, project: bottle-defects-detection}
+    license: "CC BY 4.0 (stated on the dataset page)"
+    format: yolo
+    source_type: crop           # classes not verified: generic rules are used
+
+  bottle_defect_detection_yolo:
+    title: "Bottle Defect Detection (object-detections-yolo)"
+    url: "https://universe.roboflow.com/object-detections-yolo/bottle-defect-detection-xmsco"
+    roboflow: {workspace: object-detections-yolo, project: bottle-defect-detection-xmsco}
+    license: "check the dataset page"
+    format: yolo
+    source_type: crop           # classes not verified: generic rules are used
+
+  bottle_cap_iuzcs:
+    title: "bottle-cap (project-jxzvy)"
+    url: "https://universe.roboflow.com/project-jxzvy/bottle-cap-iuzcs"
+    roboflow: {workspace: project-jxzvy, project: bottle-cap-iuzcs}
+    license: "check the dataset page"
+    format: yolo
+    context: lid
+    source_type: crop
+    # "Broken Ring" (tamper ring) is treated as a closure defect; change to nothing if you disagree.
+    class_map: {"broken cap": lid_defective, "broken ring": lid_defective, "good cap": lid_ok}
+
+  pku_goodsad:
+    title: "PKU-GoodsAD (supermarket goods, MVTec-AD layout), 6124 images"
+    url: "https://github.com/jianzhang96/GoodsAD"
+    paper: "https://arxiv.org/abs/2307.04956"
+    license: "see the repository"
+    format: mvtec               # <category>/train/good, <category>/test/<defect>/
+    categories: [drink_bottle, food_bottle]
+    context: lid
+    source_type: whole          # whole photos, not boxes: see the warning in the README before mixing with crops
+    manual_download: true       # download link is on the GitHub page
